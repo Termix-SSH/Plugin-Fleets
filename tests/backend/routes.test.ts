@@ -1,6 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { EventEmitter } from "node:events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Client } from "ssh2";
 import { startServer, type TestServer } from "./helpers";
 import {
+  isRootSession,
   mapWithLimit,
   parseInventoryProbe,
   zipFolderName,
@@ -210,5 +213,48 @@ describe("zipFolderName", () => {
     expect(zipFolderName({ id: 1, name: "web" })).not.toBe(
       zipFolderName({ id: 2, name: "web" }),
     );
+  });
+});
+
+describe("isRootSession", () => {
+  function fakeClient(stdout: string, code = 0, err?: Error): Client {
+    return {
+      exec: vi.fn(
+        (
+          _cmd: string,
+          _opts: unknown,
+          cb: (e?: Error, stream?: unknown) => void,
+        ) => {
+          if (err) {
+            cb(err);
+            return;
+          }
+          const stream = Object.assign(new EventEmitter(), {
+            stderr: new EventEmitter(),
+            end: () => {},
+            destroy: () => {},
+          });
+          cb(undefined, stream);
+          queueMicrotask(() => {
+            stream.emit("data", Buffer.from(stdout));
+            stream.emit("close", code);
+          });
+        },
+      ),
+    } as unknown as Client;
+  }
+
+  it("short-circuits when the host username is root", async () => {
+    const client = fakeClient("1000\n");
+    expect(await isRootSession(client, "root")).toBe(true);
+    expect(client.exec).not.toHaveBeenCalled();
+  });
+
+  it("detects uid 0 via id -u for non-root usernames", async () => {
+    expect(await isRootSession(fakeClient("0\n"), "toor")).toBe(true);
+    expect(await isRootSession(fakeClient("1000\n"), "ubuntu")).toBe(false);
+    expect(
+      await isRootSession(fakeClient("", 1, new Error("boom")), "ubuntu"),
+    ).toBe(false);
   });
 });
