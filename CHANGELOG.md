@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.3.1\n\n## 1.3.0
+## 1.3.1
+
+### Fixed
+
+- Run fleet package actions without sudo when the SSH session is already root
+
+## 1.3.0
 
 ### Added
 
